@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
 import qs.Commons
+import qs.Commons as Commons
 
 // Progress row of the card (Card.qml): elapsed time, seek bar and length.
 // Click, drag or scroll to seek; the knob shows only on hover or drag. On a
@@ -178,7 +179,7 @@ RowLayout {
             width: Style.space(6)
             height: width
             radius: width / 2
-            color: Color.urgent
+            color: Commons.Color.urgent
         }
         Text {
             text: "LIVE"

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "components"
 
@@ -173,7 +174,7 @@ BarWidget {
         parent: root.barSlot || root
         visible: opacity > 0
         opacity: root.barSlot && root.barSlot.panelOpen && !root.barSlot.dragSource ? 0.9 : 0
-        color: Color.accent
+        color: Commons.Color.accent
         radius: Math.min(width, height) / 2
         width: root.vertical ? Style.space(2) : extent
         height: root.vertical ? extent : Style.space(2)

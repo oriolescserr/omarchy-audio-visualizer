@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Tooltip styled like the bar's native one: title above artist. Placed on the
@@ -54,8 +55,8 @@ PopupWindow {
         id: bubble
         implicitWidth: Math.max(titleLabel.implicitWidth, artistLabel.implicitWidth) + 28
         implicitHeight: column.implicitHeight + 14
-        color: Color.tooltip.background
-        borderSpec: Border.surfaceSpec("tooltip", "border", Color.tooltip.border, 1)
+        color: Commons.Color.tooltip.background
+        borderSpec: Border.surfaceSpec("tooltip", "border", Commons.Color.tooltip.border, 1)
         radius: Style.cornerRadius
         opacity: tip.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -69,7 +70,7 @@ PopupWindow {
                 id: titleLabel
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: tip.title
-                color: Color.tooltip.text
+                color: Commons.Color.tooltip.text
                 fontFamily: Style.font.family
                 pixelSize: Style.font.subtitle
                 bold: true
@@ -80,7 +81,7 @@ PopupWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: text !== ""
                 text: tip.artist
-                color: Color.tooltip.text
+                color: Commons.Color.tooltip.text
                 opacity: 0.7
                 fontFamily: Style.font.family
                 pixelSize: Style.font.bodySmall
