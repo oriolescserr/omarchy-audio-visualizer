@@ -67,6 +67,24 @@ Item {
         var t = (Math.log(hz) - Math.log(start)) / (Math.log(end) - Math.log(start))
         return 1 - t * (1 - floor)
     }
+    // cava reads [eq] keys in file order, so a template section would scramble the shelf.
+    function withoutEq(text) {
+        var lines = text.split("\n")
+        var out = []
+        var skipping = false
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i]
+            if (/^\s*\[eq\]\s*(?:[#;].*)?$/i.test(line)) {
+                skipping = true
+                continue
+            }
+            if (skipping && /^\s*\[/.test(line))
+                skipping = false
+            if (!skipping)
+                out.push(line)
+        }
+        return out.join("\n")
+    }
     // One key per frequency band. Stereo mirrors two halves, so that's half the bar count.
     function eqSection(text) {
         var bands = Math.floor(barCount / 2)
@@ -83,7 +101,7 @@ Item {
         configReady = false
         configFailed = false
         if (!runtimeReady || !config.path) return
-        var text = template.text()
+        var text = withoutEq(template.text())
         config.setText(text.replace(/^\[general\]$/m, "[general]\nbars = " + barCount) + eqSection(text))
         Qt.callLater(function () { root.configReady = !root.configFailed })
     }
