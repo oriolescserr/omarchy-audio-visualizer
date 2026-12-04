@@ -57,19 +57,17 @@ Item {
         }
         return Math.sqrt(edge(index) * edge(index + 1))
     }
-    // 1 up to 2.5 kHz, then a slide down to 0.25 at 8 kHz. Sibilants ("sh")
-    // live in that top range and otherwise poke the outer bars.
+    // Ease off above 3.5 kHz, holding at 0.6 from 8 kHz, so a "sh" doesn't pin the outer bars.
     function shelfWeight(hz) {
-        var start = 2500
+        var start = 3500
         var end = 8000
-        var floor = 0.25
+        var floor = 0.6
         if (hz <= start) return 1
         if (hz >= end) return floor
         var t = (Math.log(hz) - Math.log(start)) / (Math.log(end) - Math.log(start))
         return 1 - t * (1 - floor)
     }
-    // Stereo draws two mirrored halves, so the frequency bands are half the
-    // bar count. One eq key per band, low to high, which is the order cava reads.
+    // One key per frequency band. Stereo mirrors two halves, so that's half the bar count.
     function eqSection(text) {
         var bands = Math.floor(barCount / 2)
         if (bands < 1) return ""
