@@ -44,11 +44,49 @@ Item {
     }
     // Writes are synchronous (blockWrites). Marking the config ready on the next
     // tick restarts a running cava so it picks up a new bar count.
+    function cutoffHz(text, key, fallback) {
+        var match = text.match(new RegExp("^\\s*" + key + "\\s*=\\s*([0-9.]+)\\s*$", "m"))
+        var value = match ? Number(match[1]) : fallback
+        return isFinite(value) && value > 0 ? value : fallback
+    }
+    // Center of one band on the same log spacing cava uses.
+    function bandCenterHz(index, bands, lowHz, highHz) {
+        var constant = Math.log(lowHz / highHz) / Math.LN10 / (1 / (bands + 1) - 1)
+        function edge(n) {
+            return highHz * Math.pow(10, constant * ((n + 1) / (bands + 1) - 1))
+        }
+        return Math.sqrt(edge(index) * edge(index + 1))
+    }
+    // 1 up to 2.5 kHz, then a slide down to 0.25 at 8 kHz. Sibilants ("sh")
+    // live in that top range and otherwise poke the outer bars.
+    function shelfWeight(hz) {
+        var start = 2500
+        var end = 8000
+        var floor = 0.25
+        if (hz <= start) return 1
+        if (hz >= end) return floor
+        var t = (Math.log(hz) - Math.log(start)) / (Math.log(end) - Math.log(start))
+        return 1 - t * (1 - floor)
+    }
+    // Stereo draws two mirrored halves, so the frequency bands are half the
+    // bar count. One eq key per band, low to high, which is the order cava reads.
+    function eqSection(text) {
+        var bands = Math.floor(barCount / 2)
+        if (bands < 1) return ""
+        var low = cutoffHz(text, "lower_cutoff_freq", 50)
+        var high = cutoffHz(text, "higher_cutoff_freq", 10000)
+        if (high <= low) high = low * 2
+        var lines = ["", "[eq]"]
+        for (var i = 0; i < bands; i++)
+            lines.push((i + 1) + "=" + shelfWeight(bandCenterHz(i, bands, low, high)).toFixed(2))
+        return lines.join("\n") + "\n"
+    }
     function writeConfig() {
         configReady = false
         configFailed = false
         if (!runtimeReady || !config.path) return
-        config.setText(template.text().replace(/^\[general\]$/m, "[general]\nbars = " + barCount))
+        var text = template.text()
+        config.setText(text.replace(/^\[general\]$/m, "[general]\nbars = " + barCount) + eqSection(text))
         Qt.callLater(function () { root.configReady = !root.configFailed })
     }
     onBarCountChanged: writeConfig()
