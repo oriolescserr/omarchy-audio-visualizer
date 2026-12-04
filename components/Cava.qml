@@ -44,11 +44,65 @@ Item {
     }
     // Writes are synchronous (blockWrites). Marking the config ready on the next
     // tick restarts a running cava so it picks up a new bar count.
+    function cutoffHz(text, key, fallback) {
+        var match = text.match(new RegExp("^\\s*" + key + "\\s*=\\s*([0-9.]+)\\s*$", "m"))
+        var value = match ? Number(match[1]) : fallback
+        return isFinite(value) && value > 0 ? value : fallback
+    }
+    // Center of one band on the same log spacing cava uses.
+    function bandCenterHz(index, bands, lowHz, highHz) {
+        var constant = Math.log(lowHz / highHz) / Math.LN10 / (1 / (bands + 1) - 1)
+        function edge(n) {
+            return highHz * Math.pow(10, constant * ((n + 1) / (bands + 1) - 1))
+        }
+        return Math.sqrt(edge(index) * edge(index + 1))
+    }
+    // Ease off above 3.5 kHz, holding at 0.6 from 8 kHz, so a "sh" doesn't pin the outer bars.
+    function shelfWeight(hz) {
+        var start = 3500
+        var end = 8000
+        var floor = 0.6
+        if (hz <= start) return 1
+        if (hz >= end) return floor
+        var t = (Math.log(hz) - Math.log(start)) / (Math.log(end) - Math.log(start))
+        return 1 - t * (1 - floor)
+    }
+    // cava reads [eq] keys in file order, so a template section would scramble the shelf.
+    function withoutEq(text) {
+        var lines = text.split("\n")
+        var out = []
+        var skipping = false
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i]
+            if (/^\s*\[eq\]\s*(?:[#;].*)?$/i.test(line)) {
+                skipping = true
+                continue
+            }
+            if (skipping && /^\s*\[/.test(line))
+                skipping = false
+            if (!skipping)
+                out.push(line)
+        }
+        return out.join("\n")
+    }
+    // One key per frequency band. Stereo mirrors two halves, so that's half the bar count.
+    function eqSection(text) {
+        var bands = Math.floor(barCount / 2)
+        if (bands < 1) return ""
+        var low = cutoffHz(text, "lower_cutoff_freq", 50)
+        var high = cutoffHz(text, "higher_cutoff_freq", 10000)
+        if (high <= low) high = low * 2
+        var lines = ["", "[eq]"]
+        for (var i = 0; i < bands; i++)
+            lines.push((i + 1) + "=" + shelfWeight(bandCenterHz(i, bands, low, high)).toFixed(2))
+        return lines.join("\n") + "\n"
+    }
     function writeConfig() {
         configReady = false
         configFailed = false
         if (!runtimeReady || !config.path) return
-        config.setText(template.text().replace(/^\[general\]$/m, "[general]\nbars = " + barCount))
+        var text = withoutEq(template.text())
+        config.setText(text.replace(/^\[general\]$/m, "[general]\nbars = " + barCount) + eqSection(text))
         Qt.callLater(function () { root.configReady = !root.configFailed })
     }
     onBarCountChanged: writeConfig()
