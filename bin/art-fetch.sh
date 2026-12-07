@@ -2,6 +2,9 @@
 # Reads one MPRIS artwork URL on stdin and prints the path of a validated local
 # copy, or nothing when the artwork is rejected. Accepts https, file and base64
 # data URLs; caps the transfer size, the image type and the pixel dimensions.
+# The URL never appears on a command line, since signed artwork links carry
+# access tokens that other local users could read in the process list. Local
+# files are read only from the places players keep artwork (see file_allowed).
 # A PNG is rewritten to the chunks that draw it. Compressed text and ICC
 # profiles are dropped without being inflated, because the shell's decoder
 # expands those before it scales the image.
@@ -10,6 +13,8 @@ umask 077
 # The widget starts this with a cleared environment; pinning PATH here as well
 # means every tool name below resolves only in /usr/bin.
 export PATH=/usr/bin
+# The byte classes used to check the URL below are ASCII only in the C locale.
+export LC_ALL=C
 # Nothing reads this script's stderr, so it is discarded rather than left on a
 # pipe. Only the final path is written to the original stdout (fd 3), so the
 # widget never receives more than one short line.
@@ -56,6 +61,66 @@ non_public() {
   fi
   [[ $ip =~ ^[23][0-9a-f]{0,3}: ]] || return 0
   [[ $ip == 2001:db8:* || $ip == 2001:0db8:* || $ip == 2002:* || $ip == 2001:0:* || $ip == 2001:0000:* ]] && return 0
+  return 1
+}
+
+# Local artwork is read only below these directories: the shared temporary
+# directory (Chromium, Firefox, Strawberry), the private runtime directory, the
+# user's cache (VLC, Rhythmbox, Elisa) and music folder (cover files next to
+# the tracks). The thumbnail cache is excluded, since it holds previews of
+# every image the user has opened. Each entry ends in a slash so /tmpx does
+# not match /tmp. More folders can be listed in folders_file (see
+# load_user_roots).
+home=
+if [[ ${HOME:-} == /?* ]] && home=$(realpath -e -- "$HOME") && [[ $home != / && -d $home ]]; then :; else home=; fi
+rt_real=$(realpath -e -- "$rt") || exit 0
+allowed_roots=(/tmp/ "$rt_real/")
+[[ -n $home ]] && allowed_roots+=("$home/.cache/" "$home/Music/")
+folders_file=${home:+$home/.config/oriolus.audio-visualizer/artwork-folders}
+
+# Adds the folders the user listed in folders_file, one absolute path or ~/path
+# per line; blank lines and lines starting with # are ignored. The file is
+# trusted only when it and its folder belong to this user, are not symlinks
+# and cannot be written by anyone else, so another account cannot widen what
+# the widget reads. Each folder must exist and is used by its real path. /
+# and the home folder itself, or anything above it, are refused: those would
+# open every private file again. At most 64 folders are read.
+load_user_roots() {
+  local cfg_dir line real count=0
+  [[ -n $folders_file ]] || return 0
+  cfg_dir=${folders_file%/*}
+  [[ -d $cfg_dir && ! -L $cfg_dir && -O $cfg_dir ]] || return 0
+  [[ -f $folders_file && ! -L $folders_file && -O $folders_file ]] || return 0
+  (((8#$(stat -c %a -- "$cfg_dir") & 8#022) == 0)) || return 0
+  (((8#$(stat -c %a -- "$folders_file") & 8#022) == 0)) || return 0
+  while IFS= read -r line && ((count < 64)); do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -z $line || $line == \#* ]] && continue
+    [[ $line == '~/'* ]] && line=$home/${line#'~/'}
+    [[ $line == /* ]] || continue
+    real=$(realpath -e -- "$line") || continue
+    [[ -d $real && $real != / && $real != *$'\n'* ]] || continue
+    [[ $home/ == "$real"/* ]] && continue
+    allowed_roots+=("$real/")
+    ((count++))
+  done < <(head -c 65536 -- "$folders_file")
+}
+
+# True when the canonical path $1 lies inside one of allowed_roots. Under
+# /tmp or /var/tmp, where every local user can write, the file must also be
+# ours, whichever root allowed it; $2,
+# when given, is what to check ownership on (the opened descriptor).
+file_allowed() {
+  local p=$1 owner=${2:-$1} r
+  [[ $p == /* && $p != *$'\n'* ]] || return 1
+  [[ -n $home && $p == "$home/.cache/thumbnails/"* ]] && return 1
+  for r in "${allowed_roots[@]}"; do
+    if [[ $p == "$r"* ]]; then
+      [[ ($p == /tmp/* || $p == /var/tmp/*) && ! -O $owner ]] && return 1
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -219,6 +284,11 @@ case $url in
     # Plain host names only (no credentials, no IPv6 literals). The host is
     # resolved once, must be a public address, and curl is pinned to it, so a
     # player cannot point the fetch at the local machine or network.
+    # The whole URL must be printable ASCII without spaces, quotes or
+    # backslashes: it is handed to curl inside a quoted config line, and with
+    # those excluded curl reads it literally and nothing can end the line.
+    ((${#url} <= 8192)) || exit 0
+    [[ $url != *[![:graph:]]* && $url != *[\"\\]* ]] || exit 0
     [[ $url =~ ^https://([A-Za-z0-9.-]+)(:([0-9]{1,5}))?([/?#].*)?$ ]] || exit 0
     host=${BASH_REMATCH[1]} port=${BASH_REMATCH[3]:-443}
     ip=$(getent ahostsv4 "$host" | head -n 1 | cut -d ' ' -f 1)
@@ -230,21 +300,32 @@ case $url in
     # Redirects are not followed, since their targets would not be checked.
     # head enforces the byte cap while data arrives, whatever the server
     # declares; on overflow curl's pipe closes and the size check below rejects.
-    curl --disable --globoff --silent --fail --max-redirs 0 \
-      --proto '=https' --resolve "$host:$port:$pinned" \
-      --connect-timeout 5 --max-time 10 --max-filesize "$max_bytes" \
-      "$url" | head -c "$((max_bytes + 1))" >"$tmp" || exit 0
+    # The URL goes in through a config file on stdin (--config -), never as an
+    # argument, so it is not visible in /proc/<pid>/cmdline or ps output. Only
+    # the host name, which is not secret, is on the command line.
+    printf 'url = "%s"\n' "$url" |
+      curl --disable --config - --globoff --silent --fail --max-redirs 0 \
+        --proto '=https' --resolve "$host:$port:$pinned" \
+        --connect-timeout 5 --max-time 10 --max-filesize "$max_bytes" |
+      head -c "$((max_bytes + 1))" >"$tmp" || exit 0
     ;;
   file://*)
     # Percent-decode only; any backslash is rejected first so printf cannot
-    # interpret it as an escape. Pseudo-filesystems are never read.
+    # interpret it as an escape. The canonical path (symlinks resolved) must
+    # be a regular file inside an allowed directory. The file is then opened
+    # once and the check repeated on what was actually opened, so swapping a
+    # path component for a symlink after the first check gains nothing.
     path=${url#file://}
     [[ $path == /* && $path != *\\* ]] || exit 0
     path=$(printf '%b' "${path//%/\\x}")
     path=$(realpath -e -- "$path") || exit 0
-    case $path in /proc/* | /sys/* | /dev/*) exit 0 ;; esac
-    [[ -f $path ]] || exit 0
-    head -c "$((max_bytes + 1))" -- "$path" >"$tmp" || exit 0
+    load_user_roots
+    [[ -f $path ]] && file_allowed "$path" || exit 0
+    exec 4<"$path" || exit 0
+    opened=$(readlink -- /proc/self/fd/4) || exit 0
+    [[ -f /proc/self/fd/4 ]] && file_allowed "$opened" /proc/self/fd/4 || exit 0
+    head -c "$((max_bytes + 1))" <&4 >"$tmp" || exit 0
+    exec 4<&-
     ;;
   data:image/*\;base64,*)
     printf '%s' "${url#*,}" | base64 -d 2>/dev/null | head -c "$((max_bytes + 1))" >"$tmp"
