@@ -66,9 +66,10 @@ non_public() {
 
 # Local artwork is read only below these directories: the shared temporary
 # directory (Chromium, Firefox, Strawberry), the private runtime directory, the
-# user's cache (VLC, Rhythmbox, Elisa) and music folder (cover files next to
-# the tracks). The thumbnail cache is excluded, since it holds previews of
-# every image the user has opened. Every root is stored by its real path, so
+# cache folders of music players (see player_caches) and the music folder
+# (cover files next to the tracks). The rest of the cache is not read: browser
+# caches, image viewer previews and the thumbnail cache hold copies of private
+# images the user has looked at. Every root is stored by its real path, so
 # a cache or music folder that is a symlink to another disk still matches the
 # canonical file paths checked against it. Each entry ends in a slash so /tmpx
 # does not match /tmp. More folders can be listed in folders_file (see
@@ -92,11 +93,21 @@ add_root() {
 cache=
 [[ -n $home ]] && cache=$home/.cache
 [[ ${XDG_CACHE_HOME:-} == /?* ]] && cache=$XDG_CACHE_HOME
+# Cache folders where players keep the artwork they report. A player that is
+# not listed can have its folder added in folders_file.
+player_caches=(media-art vlc rhythmbox lollypop quodlibet cantata strawberry
+  clementine elisa amberol tauon audacious deadbeef gapless mpv spotify)
 thumbs=
-if [[ -n $cache ]] && add_root "$cache"; then
-  # The thumbnail folder may itself be a symlink; -m resolves it even when it
+cache_real=
+[[ -n $cache ]] && cache_real=$(realpath -e -- "$cache") && [[ -d $cache_real ]] || cache_real=
+if [[ -n $cache_real ]]; then
+  for app in "${player_caches[@]}"; do
+    [[ -d $cache_real/$app ]] && add_root "$cache_real/$app"
+  done
+  # The thumbnail cache stays excluded even if the cache folder itself is
+  # listed in folders_file. It may be a symlink; -m resolves it even when it
   # does not exist yet, so the exclusion below always has a real path.
-  thumbs=$(realpath -m -- "${allowed_roots[-1]}thumbnails") && thumbs+=/ || thumbs=
+  thumbs=$(realpath -m -- "$cache_real/thumbnails") && thumbs+=/ || thumbs=
 fi
 [[ -n $home ]] && add_root "$home/Music"
 folders_file=${home:+$home/.config/oriolus.audio-visualizer/artwork-folders}
