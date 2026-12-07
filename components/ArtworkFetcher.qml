@@ -17,7 +17,8 @@ Item {
     // Nothing is fetched before that.
     property bool runtimeReady: false
     property string privateDir: ""
-    // Minimal environment for the helper: PATH, HOME and XDG_RUNTIME_DIR only.
+    // Minimal environment for the helper: PATH, HOME, XDG_RUNTIME_DIR and
+    // XDG_CACHE_HOME only.
     property var environment: ({})
     property string scriptPath: ""
 

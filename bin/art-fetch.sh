@@ -68,25 +68,48 @@ non_public() {
 # directory (Chromium, Firefox, Strawberry), the private runtime directory, the
 # user's cache (VLC, Rhythmbox, Elisa) and music folder (cover files next to
 # the tracks). The thumbnail cache is excluded, since it holds previews of
-# every image the user has opened. Each entry ends in a slash so /tmpx does
-# not match /tmp. More folders can be listed in folders_file (see
+# every image the user has opened. Every root is stored by its real path, so
+# a cache or music folder that is a symlink to another disk still matches the
+# canonical file paths checked against it. Each entry ends in a slash so /tmpx
+# does not match /tmp. More folders can be listed in folders_file (see
 # load_user_roots).
 home=
 if [[ ${HOME:-} == /?* ]] && home=$(realpath -e -- "$HOME") && [[ $home != / && -d $home ]]; then :; else home=; fi
 rt_real=$(realpath -e -- "$rt") || exit 0
 allowed_roots=(/tmp/ "$rt_real/")
-[[ -n $home ]] && allowed_roots+=("$home/.cache/" "$home/Music/")
+
+# Adds the real path of directory $1 to allowed_roots. / and the home folder
+# itself, or anything above it, are refused: those would open every private
+# file again.
+add_root() {
+  local real
+  real=$(realpath -e -- "$1") || return 1
+  [[ -d $real && $real != / && $real != *$'\n'* ]] || return 1
+  [[ -n $home && $home/ == "$real"/* ]] && return 1
+  allowed_roots+=("$real/")
+}
+
+cache=
+[[ -n $home ]] && cache=$home/.cache
+[[ ${XDG_CACHE_HOME:-} == /?* ]] && cache=$XDG_CACHE_HOME
+thumbs=
+if [[ -n $cache ]] && add_root "$cache"; then
+  # The thumbnail folder may itself be a symlink; -m resolves it even when it
+  # does not exist yet, so the exclusion below always has a real path.
+  thumbs=$(realpath -m -- "${allowed_roots[-1]}thumbnails") && thumbs+=/ || thumbs=
+fi
+[[ -n $home ]] && add_root "$home/Music"
 folders_file=${home:+$home/.config/oriolus.audio-visualizer/artwork-folders}
 
 # Adds the folders the user listed in folders_file, one absolute path or ~/path
 # per line; blank lines and lines starting with # are ignored. The file is
 # trusted only when it and its folder belong to this user, are not symlinks
 # and cannot be written by anyone else, so another account cannot widen what
-# the widget reads. Each folder must exist and is used by its real path. /
-# and the home folder itself, or anything above it, are refused: those would
-# open every private file again. At most 64 folders are read.
+# the widget reads. Each folder must exist and goes through add_root, which
+# uses its real path and refuses / and the home folder or anything above it.
+# At most 64 folders are read.
 load_user_roots() {
-  local cfg_dir line real count=0
+  local cfg_dir line count=0
   [[ -n $folders_file ]] || return 0
   cfg_dir=${folders_file%/*}
   [[ -d $cfg_dir && ! -L $cfg_dir && -O $cfg_dir ]] || return 0
@@ -99,10 +122,7 @@ load_user_roots() {
     [[ -z $line || $line == \#* ]] && continue
     [[ $line == '~/'* ]] && line=$home/${line#'~/'}
     [[ $line == /* ]] || continue
-    real=$(realpath -e -- "$line") || continue
-    [[ -d $real && $real != / && $real != *$'\n'* ]] || continue
-    [[ $home/ == "$real"/* ]] && continue
-    allowed_roots+=("$real/")
+    add_root "$line" || continue
     ((count++))
   done < <(head -c 65536 -- "$folders_file")
 }
@@ -114,7 +134,7 @@ load_user_roots() {
 file_allowed() {
   local p=$1 owner=${2:-$1} r
   [[ $p == /* && $p != *$'\n'* ]] || return 1
-  [[ -n $home && $p == "$home/.cache/thumbnails/"* ]] && return 1
+  [[ -n $thumbs && $p == "$thumbs"* ]] && return 1
   for r in "${allowed_roots[@]}"; do
     if [[ $p == "$r"* ]]; then
       [[ ($p == /tmp/* || $p == /var/tmp/*) && ! -O $owner ]] && return 1

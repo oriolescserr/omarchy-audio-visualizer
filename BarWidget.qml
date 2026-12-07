@@ -337,7 +337,9 @@ BarWidget {
         url: root.player && root.player.trackArtUrl ? root.player.trackArtUrl : ""
         runtimeReady: root.runtimeReady
         privateDir: root.privateDir
-        environment: root.helperEnvironment
+        // XDG_CACHE_HOME tells art-fetch.sh where the cache folder is, when
+        // it is not ~/.cache.
+        environment: Object.assign({ XDG_CACHE_HOME: Quickshell.env("XDG_CACHE_HOME") || "" }, root.helperEnvironment)
         scriptPath: root.pluginFile("bin/art-fetch.sh")
     }
 
