@@ -307,7 +307,10 @@ AWK
 # header, and it must be baseline, extended or progressive Huffman, the kinds
 # artwork uses. Lossless, arithmetic-coded and hierarchical frames are
 # refused: hierarchical images declare their full size in a separate header,
-# so the frame size would understate what the decoder allocates.
+# so the frame size would understate what the decoder allocates. More than 64
+# FF DA byte pairs anywhere in the file is refused too: every start of scan
+# carries that pair, and a progressive file with thousands of scans takes the
+# decoder minutes. Real images use about ten.
 jpeg_size() {
   LC_ALL=C gawk -b -f - -- "$1" <<'AWK'
 @load "readfile"
@@ -319,6 +322,8 @@ BEGIN {
   data = readfile(infile)
   n = length(data)
   if (n < 4 || byte(1) != 255 || byte(2) != 216) exit 1
+  if (split(data, scans, "\377\332") - 1 > 64) exit 1
+  delete scans
   pos = 3
   sof = 0
   while (pos <= n) {
