@@ -302,6 +302,58 @@ AWK
   png_out=
 }
 
+# Print "width height" from the frame header of the JPEG $1. The segments are
+# walked from the start up to the first scan; there must be exactly one frame
+# header, and it must be baseline, extended or progressive Huffman, the kinds
+# artwork uses. Lossless, arithmetic-coded and hierarchical frames are
+# refused: hierarchical images declare their full size in a separate header,
+# so the frame size would understate what the decoder allocates.
+jpeg_size() {
+  LC_ALL=C gawk -b -f - -- "$1" <<'AWK'
+@load "readfile"
+function byte(p) { return ord[substr(data, p, 1)] }
+BEGIN {
+  for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
+  infile = ARGV[1]
+  ARGV[1] = ""
+  data = readfile(infile)
+  n = length(data)
+  if (n < 4 || byte(1) != 255 || byte(2) != 216) exit 1
+  pos = 3
+  sof = 0
+  while (pos <= n) {
+    if (byte(pos) != 255) exit 1
+    while (pos <= n && byte(pos) == 255) pos++
+    if (pos > n) exit 1
+    m = byte(pos)
+    pos++
+    # A second start of image, or the end of image before any scan.
+    if (m == 216 || m == 217 || m == 0) exit 1
+    # Markers without a length: TEM and the restart markers.
+    if (m == 1 || (m >= 208 && m <= 215)) continue
+    if (pos + 1 > n) exit 1
+    len = byte(pos) * 256 + byte(pos + 1)
+    if (len < 2 || pos + len - 1 > n) exit 1
+    if (m == 192 || m == 193 || m == 194) {
+      if (sof || len < 8) exit 1
+      h = byte(pos + 3) * 256 + byte(pos + 4)
+      w = byte(pos + 5) * 256 + byte(pos + 6)
+      sof = 1
+    } else if ((m >= 195 && m <= 207 && m != 196 && m != 204) || m == 222 || m == 223) {
+      # Other frame kinds, JPG extensions, DHP and EXP.
+      exit 1
+    } else if (m == 218) {
+      if (!sof) exit 1
+      print w, h
+      exit 0
+    }
+    pos += len
+  }
+  exit 1
+}
+AWK
+}
+
 url=$(head -c 6000000)
 tmp=$(mktemp -p "$dir" fetch.XXXXXXXX) || exit 0
 png_out=
@@ -379,10 +431,14 @@ case $info in
   *) exit 0 ;;
 esac
 
-# PNG dimensions are the IHDR fields, read while the file is rewritten.
-# `file` reports JPEG and WebP size as "W x H" or "WxH"; for JPEG it is the last match.
+# PNG dimensions are the IHDR fields, read while the file is rewritten. JPEG
+# dimensions come from its frame header (see jpeg_size), since `file` prints
+# no size for some JPEG kinds and the pattern below would then match the
+# density field instead. `file` reports WebP size as "W x H" or "WxH".
 if [[ $ext == png ]]; then
   sanitize_png || exit 0
+elif [[ $ext == jpg ]]; then
+  read -r w h < <(jpeg_size "$tmp") || exit 0
 else
   re='([0-9]+) ?x ?([0-9]+)'
   w=0 h=0 rest=$info
