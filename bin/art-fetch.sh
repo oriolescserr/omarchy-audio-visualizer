@@ -137,10 +137,11 @@ rt_dev=$(stat -c %d -- "$rt_real") || exit 0
 
 # True when the canonical path $1 lies inside one of allowed_roots. $2, when
 # given, is what to check ownership and device on (the opened descriptor).
-# When the matching root can be written by group or others, as /tmp can, the
-# file must also be ours, so another account cannot choose what is shown.
+# When the matching root, or any folder between it and the file, can be
+# written by group or others, as /tmp can, the file must also be ours, so
+# another account cannot choose what is shown.
 file_allowed() {
-  local p=$1 target=${2:-$1} r dev
+  local p=$1 target=${2:-$1} r dev d
   [[ $p == /* && $p != *$'\n'* ]] || return 1
   [[ -n $thumbs && $p == "$thumbs"* ]] && return 1
   for r in "${allowed_roots[@]}"; do
@@ -149,9 +150,15 @@ file_allowed() {
       dev=$(stat -L -c %d -- "$target") || return 1
       [[ $r == /tmp/ && $dev == "$tmp_dev" || $r == "$rt_real/" && $dev == "$rt_dev" ]] || return 1
     fi
-    if (((8#$(stat -c %a -- "$r") & 8#022) != 0)); then
-      [[ -O $target ]] || return 1
-    fi
+    d=${p%/*}
+    while :; do
+      if (((8#$(stat -c %a -- "${d:-/}") & 8#022) != 0)); then
+        [[ -O $target ]] || return 1
+        break
+      fi
+      [[ $d/ == "$r" || $d != /* ]] && break
+      d=${d%/*}
+    done
     return 0
   done
   return 1
