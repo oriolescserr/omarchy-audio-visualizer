@@ -127,19 +127,32 @@ load_user_roots() {
   done < <(head -c 65536 -- "$folders_file")
 }
 
-# True when the canonical path $1 lies inside one of allowed_roots. Under
-# /tmp or /var/tmp, where every local user can write, the file must also be
-# ours, whichever root allowed it; $2,
-# when given, is what to check ownership on (the opened descriptor).
+# Devices of /tmp and the runtime directory. A file allowed by either root must
+# be on the same filesystem as it, so nothing mounted inside them is read: the
+# runtime directory holds the flatpak document portal (doc/), which exposes
+# every file handed to a sandboxed app, and GVFS mounts (gvfs/) of phones and
+# network shares.
+tmp_dev=$(stat -c %d -- /tmp) || exit 0
+rt_dev=$(stat -c %d -- "$rt_real") || exit 0
+
+# True when the canonical path $1 lies inside one of allowed_roots. $2, when
+# given, is what to check ownership and device on (the opened descriptor).
+# When the matching root can be written by group or others, as /tmp can, the
+# file must also be ours, so another account cannot choose what is shown.
 file_allowed() {
-  local p=$1 owner=${2:-$1} r
+  local p=$1 target=${2:-$1} r dev
   [[ $p == /* && $p != *$'\n'* ]] || return 1
   [[ -n $thumbs && $p == "$thumbs"* ]] && return 1
   for r in "${allowed_roots[@]}"; do
-    if [[ $p == "$r"* ]]; then
-      [[ ($p == /tmp/* || $p == /var/tmp/*) && ! -O $owner ]] && return 1
-      return 0
+    [[ $p == "$r"* ]] || continue
+    if [[ $r == /tmp/ || $r == "$rt_real/" ]]; then
+      dev=$(stat -L -c %d -- "$target") || return 1
+      [[ $r == /tmp/ && $dev == "$tmp_dev" || $r == "$rt_real/" && $dev == "$rt_dev" ]] || return 1
     fi
+    if (((8#$(stat -c %a -- "$r") & 8#022) != 0)); then
+      [[ -O $target ]] || return 1
+    fi
+    return 0
   done
   return 1
 }
