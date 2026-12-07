@@ -2,6 +2,9 @@
 # Reads one MPRIS artwork URL on stdin and prints the path of a validated local
 # copy, or nothing when the artwork is rejected. Accepts https, file and base64
 # data URLs; caps the transfer size, the image type and the pixel dimensions.
+# The URL never appears on a command line, since signed artwork links carry
+# access tokens that other local users could read in the process list. Local
+# files are read only from the places players keep artwork (see file_allowed).
 # A PNG is rewritten to the chunks that draw it. Compressed text and ICC
 # profiles are dropped without being inflated, because the shell's decoder
 # expands those before it scales the image.
@@ -10,6 +13,8 @@ umask 077
 # The widget starts this with a cleared environment; pinning PATH here as well
 # means every tool name below resolves only in /usr/bin.
 export PATH=/usr/bin
+# The byte classes used to check the URL below are ASCII only in the C locale.
+export LC_ALL=C
 # Nothing reads this script's stderr, so it is discarded rather than left on a
 # pipe. Only the final path is written to the original stdout (fd 3), so the
 # widget never receives more than one short line.
@@ -56,6 +61,117 @@ non_public() {
   fi
   [[ $ip =~ ^[23][0-9a-f]{0,3}: ]] || return 0
   [[ $ip == 2001:db8:* || $ip == 2001:0db8:* || $ip == 2002:* || $ip == 2001:0:* || $ip == 2001:0000:* ]] && return 0
+  return 1
+}
+
+# Local artwork is read only below these directories: the shared temporary
+# directory (Chromium, Firefox, Strawberry), the private runtime directory, the
+# cache folders of music players (see player_caches) and the music folder
+# (cover files next to the tracks). The rest of the cache is not read: browser
+# caches, image viewer previews and the thumbnail cache hold copies of private
+# images the user has looked at. Every root is stored by its real path, so
+# a cache or music folder that is a symlink to another disk still matches the
+# canonical file paths checked against it. Each entry ends in a slash so /tmpx
+# does not match /tmp. More folders can be listed in folders_file (see
+# load_user_roots).
+home=
+if [[ ${HOME:-} == /?* ]] && home=$(realpath -e -- "$HOME") && [[ $home != / && -d $home ]]; then :; else home=; fi
+rt_real=$(realpath -e -- "$rt") || exit 0
+allowed_roots=(/tmp/ "$rt_real/")
+
+# Adds the real path of directory $1 to allowed_roots. / and the home folder
+# itself, or anything above it, are refused: those would open every private
+# file again.
+add_root() {
+  local real
+  real=$(realpath -e -- "$1") || return 1
+  [[ -d $real && $real != / && $real != *$'\n'* ]] || return 1
+  [[ -n $home && $home/ == "$real"/* ]] && return 1
+  allowed_roots+=("$real/")
+}
+
+cache=
+[[ -n $home ]] && cache=$home/.cache
+[[ ${XDG_CACHE_HOME:-} == /?* ]] && cache=$XDG_CACHE_HOME
+# Cache folders where players keep the artwork they report. A player that is
+# not listed can have its folder added in folders_file.
+player_caches=(media-art vlc rhythmbox lollypop quodlibet cantata strawberry
+  clementine elisa amberol tauon audacious deadbeef gapless mpv spotify)
+thumbs=
+cache_real=
+[[ -n $cache ]] && cache_real=$(realpath -e -- "$cache") && [[ -d $cache_real ]] || cache_real=
+if [[ -n $cache_real ]]; then
+  for app in "${player_caches[@]}"; do
+    [[ -d $cache_real/$app ]] && add_root "$cache_real/$app"
+  done
+  # The thumbnail cache stays excluded even if the cache folder itself is
+  # listed in folders_file. It may be a symlink; -m resolves it even when it
+  # does not exist yet, so the exclusion below always has a real path.
+  thumbs=$(realpath -m -- "$cache_real/thumbnails") && thumbs+=/ || thumbs=
+fi
+[[ -n $home ]] && add_root "$home/Music"
+folders_file=${home:+$home/.config/oriolus.audio-visualizer/artwork-folders}
+
+# Adds the folders the user listed in folders_file, one absolute path or ~/path
+# per line; blank lines and lines starting with # are ignored. The file is
+# trusted only when it and its folder belong to this user, are not symlinks
+# and cannot be written by anyone else, so another account cannot widen what
+# the widget reads. Each folder must exist and goes through add_root, which
+# uses its real path and refuses / and the home folder or anything above it.
+# At most 64 folders are read.
+load_user_roots() {
+  local cfg_dir line count=0
+  [[ -n $folders_file ]] || return 0
+  cfg_dir=${folders_file%/*}
+  [[ -d $cfg_dir && ! -L $cfg_dir && -O $cfg_dir ]] || return 0
+  [[ -f $folders_file && ! -L $folders_file && -O $folders_file ]] || return 0
+  (((8#$(stat -c %a -- "$cfg_dir") & 8#022) == 0)) || return 0
+  (((8#$(stat -c %a -- "$folders_file") & 8#022) == 0)) || return 0
+  while IFS= read -r line && ((count < 64)); do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [[ -z $line || $line == \#* ]] && continue
+    [[ $line == '~/'* ]] && line=$home/${line#'~/'}
+    [[ $line == /* ]] || continue
+    add_root "$line" || continue
+    ((count++))
+  done < <(head -c 65536 -- "$folders_file")
+}
+
+# Devices of /tmp and the runtime directory. A file allowed by either root must
+# be on the same filesystem as it, so nothing mounted inside them is read: the
+# runtime directory holds the flatpak document portal (doc/), which exposes
+# every file handed to a sandboxed app, and GVFS mounts (gvfs/) of phones and
+# network shares.
+tmp_dev=$(stat -c %d -- /tmp) || exit 0
+rt_dev=$(stat -c %d -- "$rt_real") || exit 0
+
+# True when the canonical path $1 lies inside one of allowed_roots. $2, when
+# given, is what to check ownership and device on (the opened descriptor).
+# When the matching root, or any folder between it and the file, can be
+# written by group or others, as /tmp can, the file must also be ours, so
+# another account cannot choose what is shown.
+file_allowed() {
+  local p=$1 target=${2:-$1} r dev d
+  [[ $p == /* && $p != *$'\n'* ]] || return 1
+  [[ -n $thumbs && $p == "$thumbs"* ]] && return 1
+  for r in "${allowed_roots[@]}"; do
+    [[ $p == "$r"* ]] || continue
+    if [[ $r == /tmp/ || $r == "$rt_real/" ]]; then
+      dev=$(stat -L -c %d -- "$target") || return 1
+      [[ $r == /tmp/ && $dev == "$tmp_dev" || $r == "$rt_real/" && $dev == "$rt_dev" ]] || return 1
+    fi
+    d=${p%/*}
+    while :; do
+      if (((8#$(stat -c %a -- "${d:-/}") & 8#022) != 0)); then
+        [[ -O $target ]] || return 1
+        break
+      fi
+      [[ $d/ == "$r" || $d != /* ]] && break
+      d=${d%/*}
+    done
+    return 0
+  done
   return 1
 }
 
@@ -204,6 +320,63 @@ AWK
   png_out=
 }
 
+# Print "width height" from the frame header of the JPEG $1. The segments are
+# walked from the start up to the first scan; there must be exactly one frame
+# header, and it must be baseline, extended or progressive Huffman, the kinds
+# artwork uses. Lossless, arithmetic-coded and hierarchical frames are
+# refused: hierarchical images declare their full size in a separate header,
+# so the frame size would understate what the decoder allocates. More than 64
+# FF DA byte pairs anywhere in the file is refused too: every start of scan
+# carries that pair, and a progressive file with thousands of scans takes the
+# decoder minutes. Real images use about ten.
+jpeg_size() {
+  LC_ALL=C gawk -b -f - -- "$1" <<'AWK'
+@load "readfile"
+function byte(p) { return ord[substr(data, p, 1)] }
+BEGIN {
+  for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
+  infile = ARGV[1]
+  ARGV[1] = ""
+  data = readfile(infile)
+  n = length(data)
+  if (n < 4 || byte(1) != 255 || byte(2) != 216) exit 1
+  if (split(data, scans, "\377\332") - 1 > 64) exit 1
+  delete scans
+  pos = 3
+  sof = 0
+  while (pos <= n) {
+    if (byte(pos) != 255) exit 1
+    while (pos <= n && byte(pos) == 255) pos++
+    if (pos > n) exit 1
+    m = byte(pos)
+    pos++
+    # A second start of image, or the end of image before any scan.
+    if (m == 216 || m == 217 || m == 0) exit 1
+    # Markers without a length: TEM and the restart markers.
+    if (m == 1 || (m >= 208 && m <= 215)) continue
+    if (pos + 1 > n) exit 1
+    len = byte(pos) * 256 + byte(pos + 1)
+    if (len < 2 || pos + len - 1 > n) exit 1
+    if (m == 192 || m == 193 || m == 194) {
+      if (sof || len < 8) exit 1
+      h = byte(pos + 3) * 256 + byte(pos + 4)
+      w = byte(pos + 5) * 256 + byte(pos + 6)
+      sof = 1
+    } else if ((m >= 195 && m <= 207 && m != 196 && m != 204) || m == 222 || m == 223) {
+      # Other frame kinds, JPG extensions, DHP and EXP.
+      exit 1
+    } else if (m == 218) {
+      if (!sof) exit 1
+      print w, h
+      exit 0
+    }
+    pos += len
+  }
+  exit 1
+}
+AWK
+}
+
 url=$(head -c 6000000)
 tmp=$(mktemp -p "$dir" fetch.XXXXXXXX) || exit 0
 png_out=
@@ -219,6 +392,11 @@ case $url in
     # Plain host names only (no credentials, no IPv6 literals). The host is
     # resolved once, must be a public address, and curl is pinned to it, so a
     # player cannot point the fetch at the local machine or network.
+    # The whole URL must be printable ASCII without spaces, quotes or
+    # backslashes: it is handed to curl inside a quoted config line, and with
+    # those excluded curl reads it literally and nothing can end the line.
+    ((${#url} <= 8192)) || exit 0
+    [[ $url != *[![:graph:]]* && $url != *[\"\\]* ]] || exit 0
     [[ $url =~ ^https://([A-Za-z0-9.-]+)(:([0-9]{1,5}))?([/?#].*)?$ ]] || exit 0
     host=${BASH_REMATCH[1]} port=${BASH_REMATCH[3]:-443}
     ip=$(getent ahostsv4 "$host" | head -n 1 | cut -d ' ' -f 1)
@@ -230,21 +408,32 @@ case $url in
     # Redirects are not followed, since their targets would not be checked.
     # head enforces the byte cap while data arrives, whatever the server
     # declares; on overflow curl's pipe closes and the size check below rejects.
-    curl --disable --globoff --silent --fail --max-redirs 0 \
-      --proto '=https' --resolve "$host:$port:$pinned" \
-      --connect-timeout 5 --max-time 10 --max-filesize "$max_bytes" \
-      "$url" | head -c "$((max_bytes + 1))" >"$tmp" || exit 0
+    # The URL goes in through a config file on stdin (--config -), never as an
+    # argument, so it is not visible in /proc/<pid>/cmdline or ps output. Only
+    # the host name, which is not secret, is on the command line.
+    printf 'url = "%s"\n' "$url" |
+      curl --disable --config - --globoff --silent --fail --max-redirs 0 \
+        --proto '=https' --resolve "$host:$port:$pinned" \
+        --connect-timeout 5 --max-time 10 --max-filesize "$max_bytes" |
+      head -c "$((max_bytes + 1))" >"$tmp" || exit 0
     ;;
   file://*)
     # Percent-decode only; any backslash is rejected first so printf cannot
-    # interpret it as an escape. Pseudo-filesystems are never read.
+    # interpret it as an escape. The canonical path (symlinks resolved) must
+    # be a regular file inside an allowed directory. The file is then opened
+    # once and the check repeated on what was actually opened, so swapping a
+    # path component for a symlink after the first check gains nothing.
     path=${url#file://}
     [[ $path == /* && $path != *\\* ]] || exit 0
     path=$(printf '%b' "${path//%/\\x}")
     path=$(realpath -e -- "$path") || exit 0
-    case $path in /proc/* | /sys/* | /dev/*) exit 0 ;; esac
-    [[ -f $path ]] || exit 0
-    head -c "$((max_bytes + 1))" -- "$path" >"$tmp" || exit 0
+    load_user_roots
+    [[ -f $path ]] && file_allowed "$path" || exit 0
+    exec 4<"$path" || exit 0
+    opened=$(readlink -- /proc/self/fd/4) || exit 0
+    [[ -f /proc/self/fd/4 ]] && file_allowed "$opened" /proc/self/fd/4 || exit 0
+    head -c "$((max_bytes + 1))" <&4 >"$tmp" || exit 0
+    exec 4<&-
     ;;
   data:image/*\;base64,*)
     printf '%s' "${url#*,}" | base64 -d 2>/dev/null | head -c "$((max_bytes + 1))" >"$tmp"
@@ -265,10 +454,14 @@ case $info in
   *) exit 0 ;;
 esac
 
-# PNG dimensions are the IHDR fields, read while the file is rewritten.
-# `file` reports JPEG and WebP size as "W x H" or "WxH"; for JPEG it is the last match.
+# PNG dimensions are the IHDR fields, read while the file is rewritten. JPEG
+# dimensions come from its frame header (see jpeg_size), since `file` prints
+# no size for some JPEG kinds and the pattern below would then match the
+# density field instead. `file` reports WebP size as "W x H" or "WxH".
 if [[ $ext == png ]]; then
   sanitize_png || exit 0
+elif [[ $ext == jpg ]]; then
+  read -r w h < <(jpeg_size "$tmp") || exit 0
 else
   re='([0-9]+) ?x ?([0-9]+)'
   w=0 h=0 rest=$info

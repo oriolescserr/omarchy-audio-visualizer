@@ -23,7 +23,11 @@ It works with anything that supports MPRIS: Spotify, browsers, mpv, VLC, and mor
 | **Left click**   | A card with album art, album, progress and previous / play-pause / next       |
 | **Middle click** | Pause                                                                         |
 
-Album art is fetched once per track in the background, so it’s already available when the card opens. Players that provide an `https` link, such as Spotify or web browsers, have their artwork downloaded with `curl` from public addresses only, without following redirects, limited to 4 MiB, 10 seconds, and JPEG, PNG, or WebP images up to 4096 px. Anything else shows a placeholder.
+Album art is fetched once per track in the background, so it’s already available when the card opens. Players that provide an `https` link, such as Spotify or web browsers, have their artwork downloaded with `curl` from public addresses only, without following redirects, limited to 4 MiB, 10 seconds, and JPEG, PNG, or WebP images up to 4096 px. Local artwork (`file://`) is only read from your own files in `/tmp`, from `$XDG_RUNTIME_DIR` (not from disks or shares mounted inside either), the music player folders in your cache (`~/.cache` or `$XDG_CACHE_HOME`: `media-art`, `vlc`, `rhythmbox`, `lollypop`, `quodlibet`, `cantata`, `strawberry`, `clementine`, `elisa`, `amberol`, `tauon`, `audacious`, `deadbeef`, `gapless`, `mpv`, `spotify`) and `~/Music`, also when these are symlinks to another disk. JPEGs with more than 64 scans are refused, since they take the decoder minutes. Anything else shows a placeholder.
+
+### Extra artwork folders
+
+To allow artwork from other folders, list them one per line (`~/` works) in `~/.config/oriolus.audio-visualizer/artwork-folders`. The file and its folder must be yours, writable only by you, and not symlinks; otherwise the list is ignored. `/`, your home folder and anything above it are refused. Wherever others can write to the folder a file is in, or to any folder above it up to the listed one, only your own files are shown. A player whose cache folder is not listed above can be added here.
 
 ### Keyboard
 
