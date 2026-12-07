@@ -18,7 +18,7 @@ Item {
     property bool runtimeReady: false
     property string privateDir: ""
     // Minimal environment for the helper: PATH, HOME, XDG_RUNTIME_DIR and
-    // XDG_CACHE_HOME only.
+    // XDG_CACHE_HOME only. ART_TAG is added below.
     property var environment: ({})
     property string scriptPath: ""
 

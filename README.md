@@ -23,11 +23,11 @@ It works with anything that supports MPRIS: Spotify, browsers, mpv, VLC, and mor
 | **Left click**   | A card with album art, album, progress and previous / play-pause / next       |
 | **Middle click** | Pause                                                                         |
 
-Album art is fetched once per track in the background, so it’s already available when the card opens. Players that provide an `https` link, such as Spotify or web browsers, have their artwork downloaded with `curl` from public addresses only, without following redirects, limited to 4 MiB, 10 seconds, and JPEG, PNG, or WebP images up to 4096 px. Local artwork (`file://`) is only read from `/tmp`, `$XDG_RUNTIME_DIR`, your cache folder (`~/.cache` or `$XDG_CACHE_HOME`, except thumbnails) and `~/Music`, also when these are symlinks to another disk. Anything else shows a placeholder.
+Album art is fetched once per track in the background, so it’s already available when the card opens. Players that provide an `https` link, such as Spotify or web browsers, have their artwork downloaded with `curl` from public addresses only, without following redirects, limited to 4 MiB, 10 seconds, and JPEG, PNG, or WebP images up to 4096 px. Local artwork (`file://`) is only read from your own files in `/tmp`, from `$XDG_RUNTIME_DIR` (not from disks or shares mounted inside either), your cache folder (`~/.cache` or `$XDG_CACHE_HOME`, except thumbnails) and `~/Music`, also when these are symlinks to another disk. Anything else shows a placeholder.
 
 ### Extra artwork folders
 
-To allow artwork from other folders, list them one per line (`~/` works) in `~/.config/oriolus.audio-visualizer/artwork-folders`. Only you should be able to write to that file and its folder. `/` and your whole home folder are refused.
+To allow artwork from other folders, list them one per line (`~/` works) in `~/.config/oriolus.audio-visualizer/artwork-folders`. The file and its folder must be yours, writable only by you, and not symlinks; otherwise the list is ignored. `/`, your home folder and anything above it are refused. In a listed folder that others can write to, only your own files are shown.
 
 ### Keyboard
 
