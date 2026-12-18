@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
@@ -132,14 +133,58 @@ KeyboardPanel {
                     radius: Style.cornerRadius
                     color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.08)
                     clip: true
+                    // `clip` only cuts square corners, so the picture is masked
+                    // with the system corner radius (0 stays square).
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: artMask
+                    }
+                    Item {
+                        id: artMask
+                        anchors.fill: parent
+                        visible: false
+                        layer.enabled: true
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Style.cornerRadius
+                            color: "black"
+                        }
+                    }
 
+                    // Wide thumbnails (YouTube) are shown whole. The leftover
+                    // space shows a blurred copy of the cover at 50 % over the
+                    // card's own colour, so it follows the cover and the theme.
+                    // Taken from the cover already drawn below (no second
+                    // decode): only the painted part of `art` is captured and
+                    // stretched over the whole square, at 48 px.
+                    ShaderEffectSource {
+                        id: artBackdrop
+                        anchors.fill: parent
+                        sourceItem: art
+                        sourceRect: Qt.rect((art.width - art.paintedWidth) / 2,
+                                            (art.height - art.paintedHeight) / 2,
+                                            art.paintedWidth, art.paintedHeight)
+                        textureSize: Qt.size(48, 48)
+                        visible: false
+                    }
+                    MultiEffect {
+                        anchors.fill: parent
+                        source: artBackdrop
+                        visible: art.status === Image.Ready
+                        opacity: 0.5
+                        autoPaddingEnabled: false
+                        blurEnabled: true
+                        blurMax: 48
+                        blur: 1.0
+                    }
                     Image {
                         id: art
                         anchors.fill: parent
                         source: card.artPath ? "file://" + card.artPath : ""
                         sourceSize.width: 256
                         sourceSize.height: 256
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         visible: status === Image.Ready
                         onStatusChanged: if (status === Image.Error) card.artLoadFailed()
