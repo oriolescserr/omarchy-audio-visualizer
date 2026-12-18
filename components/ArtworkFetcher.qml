@@ -89,9 +89,11 @@ Item {
         fetchedTrack = ""
         debounce.restart()
     }
-    // A fetch that failed (for example offline) is retried when the card opens.
+    // A fetch that failed (for example offline) is retried when the card opens,
+    // and only when `path` is empty. A new URL for the track already on screen
+    // keeps that copy, so opening the card does not fetch it again.
     function retry() {
-        if (url && (url !== fetchedFor || !fetchedPath) && !fetch.running) debounce.restart()
+        if (url && !path && !fetch.running) debounce.restart()
     }
     onRuntimeReadyChanged: retry()
     Timer {
