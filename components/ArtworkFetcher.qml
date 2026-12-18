@@ -21,15 +21,26 @@ Item {
     // XDG_CACHE_HOME only. ART_TAG is added below.
     property var environment: ({})
     property string scriptPath: ""
+    // Identifies the track (title and artist) the URL belongs to, or "" when
+    // unknown. Defaults to the bar widget this sits in.
+    property string trackKey: {
+        var p = parent ? parent.player : null
+        if (!p || !(p.trackTitle || p.trackArtist)) return ""
+        return String(p.trackTitle || "") + "\n" + String(p.trackArtist || "")
+    }
 
     // ---- Outputs ------------------------------------------------------------
     // Only the copy made for the current URL is shown, never a previous track's.
-    readonly property string path: url && url === fetchedFor ? fetchedPath : ""
+    // Some players report a new URL for the same cover every few seconds; while
+    // that is fetched again, the copy made for the same track (same title and
+    // artist) stays, so the card does not blink to the placeholder.
+    readonly property string path: url && (url === fetchedFor || (trackKey !== "" && trackKey === fetchedTrack)) ? fetchedPath : ""
 
     // ---- Cache --------------------------------------------------------------
     // The last copy received and the URL it was made for.
     property string fetchedPath: ""
     property string fetchedFor: ""
+    property string fetchedTrack: ""
     // Tags this instance's files; the bar creates one widget per monitor.
     readonly property string tag: "w" + Math.floor(Math.random() * 1e12).toString(36)
     // The last 10 copies are remembered (keyed by a hash, since data URLs can be
@@ -56,6 +67,7 @@ Item {
         if (cached) {
             fetchedPath = cached
             fetchedFor = url
+            fetchedTrack = trackKey
             return
         }
         debounce.restart()
@@ -69,15 +81,17 @@ Item {
         forget(url)
         if (retriedFor === url) {
             fetchedPath = ""
+            fetchedTrack = ""
             return
         }
         retriedFor = url
         fetchedFor = ""
+        fetchedTrack = ""
         debounce.restart()
     }
     // A fetch that failed (for example offline) is retried when the card opens.
     function retry() {
-        if (url && !path && !fetch.running) debounce.restart()
+        if (url && (url !== fetchedFor || !fetchedPath) && !fetch.running) debounce.restart()
     }
     onRuntimeReadyChanged: retry()
     Timer {
@@ -138,6 +152,7 @@ Item {
                 if (fetch.request !== root.url) return
                 root.fetchedPath = valid ? copy : ""
                 root.fetchedFor = fetch.request
+                root.fetchedTrack = valid ? root.trackKey : ""
             }
         }
     }
