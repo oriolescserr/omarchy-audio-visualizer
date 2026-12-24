@@ -38,6 +38,12 @@ BarWidget {
     // Bar text colour, used for the bars and as the card's accent tint.
     readonly property color tint: bar ? bar.barForeground : "#cacccc"
 
+    // ---- Whether the bars can be seen --------------------------------------
+    // The bar sets underFullscreen on widgets that declare they accept it.
+    readonly property bool acceptsUnderFullscreen: true
+    property bool underFullscreen: false
+    readonly property bool onScreen: !underFullscreen && !(bar && (bar.sessionLocked || bar.barHidden))
+
     // ---- Player state -------------------------------------------------------
     // The first MPRIS player that is playing drives the bars, the tooltip and
     // the card. Everything else reads `player` and the track fields below.
@@ -258,7 +264,8 @@ BarWidget {
     Cava {
         id: cava
         barCount: root.barCount
-        playing: root.playing
+        // Nothing to draw behind a fullscreen window or a lock screen.
+        playing: root.playing && root.onScreen
         runtimeReady: root.runtimeReady
         installed: root.cavaInstalled
         privateDir: root.privateDir
