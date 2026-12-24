@@ -59,7 +59,7 @@ The same target also supports `open`, `close`, `playPause`, `next`, `previous`, 
 
 ## Settings
 
-The bar count is defined in the widget's entry in `~/.config/omarchy/shell.json`, between **4** and **32**:
+The bar count is defined in the widget's entry in `~/.config/omarchy/shell.json`, an even number between **4** and **32** (odd values are rounded):
 
 ```bash
 omarchy bar set oriolus.audio-visualizer bars 14
