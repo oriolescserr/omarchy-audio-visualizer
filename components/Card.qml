@@ -3,6 +3,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Now playing card, opened from the bar widget (BarWidget.qml): artwork,
@@ -131,7 +132,20 @@ KeyboardPanel {
                     Layout.preferredHeight: Style.space(72)
                     Layout.alignment: Qt.AlignTop
                     radius: Style.cornerRadius
-                    color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.08)
+                    // Around a cover that is not square: one flat, muted
+                    // colour taken from it, so the picture keeps its own
+                    // straight edges and stands apart from its background.
+                    color: art.status === Image.Ready && palette.colors.length > 0
+                        ? Qt.tint(Commons.Color.popups.background,
+                                  Qt.alpha(palette.colors[0], 0.3))
+                        : Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.08)
+                    // The average colour of the cover's local copy.
+                    ColorQuantizer {
+                        id: palette
+                        source: art.source
+                        depth: 0
+                        rescaleSize: 64
+                    }
                     clip: true
                     // `clip` only cuts square corners, so the picture is masked
                     // with the system corner radius (0 stays square).
@@ -152,32 +166,7 @@ KeyboardPanel {
                         }
                     }
 
-                    // Wide thumbnails (YouTube) are shown whole. The leftover
-                    // space shows a blurred copy of the cover at 50 % over the
-                    // card's own colour, so it follows the cover and the theme.
-                    // Taken from the cover already drawn below (no second
-                    // decode): only the painted part of `art` is captured and
-                    // stretched over the whole square, at 48 px.
-                    ShaderEffectSource {
-                        id: artBackdrop
-                        anchors.fill: parent
-                        sourceItem: art
-                        sourceRect: Qt.rect((art.width - art.paintedWidth) / 2,
-                                            (art.height - art.paintedHeight) / 2,
-                                            art.paintedWidth, art.paintedHeight)
-                        textureSize: Qt.size(48, 48)
-                        visible: false
-                    }
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: artBackdrop
-                        visible: art.status === Image.Ready
-                        opacity: 0.5
-                        autoPaddingEnabled: false
-                        blurEnabled: true
-                        blurMax: 48
-                        blur: 1.0
-                    }
+                    // Wide thumbnails (YouTube) are shown whole, never cropped.
                     Image {
                         id: art
                         anchors.fill: parent
