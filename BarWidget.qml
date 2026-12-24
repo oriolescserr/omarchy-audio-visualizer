@@ -23,10 +23,11 @@ BarWidget {
 
     // ---- Bar geometry and colour --------------------------------------------
     // The bar count comes from the widget settings ("Number of bars"),
-    // clamped to the 4-32 range the manifest allows.
+    // clamped to the 4-32 range the manifest allows and rounded to an even
+    // number, which cava requires for stereo output.
     readonly property int barCount: {
-        var n = Math.round(Number(setting("bars", 10)))
-        return isFinite(n) ? Math.max(4, Math.min(32, n)) : 10
+        var n = Number(setting("bars", 10))
+        return isFinite(n) ? Math.max(4, Math.min(32, 2 * Math.round(n / 2))) : 10
     }
     readonly property int barThickness: 3
     readonly property int barGap: 3
@@ -36,6 +37,12 @@ BarWidget {
     readonly property int span: barCount * barThickness + (barCount - 1) * barGap
     // Bar text colour, used for the bars and as the card's accent tint.
     readonly property color tint: bar ? bar.barForeground : "#cacccc"
+
+    // ---- Whether the bars can be seen --------------------------------------
+    // The bar sets underFullscreen on widgets that declare they accept it.
+    readonly property bool acceptsUnderFullscreen: true
+    property bool underFullscreen: false
+    readonly property bool onScreen: !underFullscreen && !(bar && (bar.sessionLocked || bar.barHidden))
 
     // ---- Player state -------------------------------------------------------
     // The first MPRIS player that is playing drives the bars, the tooltip and
@@ -50,7 +57,11 @@ BarWidget {
     // While the card is open a paused player stays selected so it can be resumed.
     property var lastPlayer: null
     onPlayingPlayerChanged: if (playingPlayer) lastPlayer = playingPlayer
-    readonly property var player: playingPlayer || (opened ? (lastPlayer || playerList[0] || null) : null)
+    // The player that is playing, or else the one that played last. The playback
+    // actions use it, so a shortcut can resume what it paused.
+    readonly property var actionPlayer: playingPlayer
+        || (playerList.indexOf(lastPlayer) >= 0 ? lastPlayer : playerList[0] || null)
+    readonly property var player: playingPlayer || (opened ? actionPlayer : null)
 
     // Player metadata is capped so an oversized title cannot stall text layout,
     // and line breaks (some pages put several lines in the title) become spaces
@@ -88,9 +99,9 @@ BarWidget {
     readonly property bool canSeekRelative: !!(player && player.canSeek && player.positionSupported)
     readonly property bool canSeek: canSeekRelative && player.lengthSupported && player.length > 0 && !isLive
 
-    function playPause() { if (player && player.canTogglePlaying) player.togglePlaying() }
-    function nextTrack() { if (player && player.canGoNext) player.next() }
-    function previousTrack() { if (player && player.canGoPrevious) player.previous() }
+    function playPause() { if (actionPlayer && actionPlayer.canTogglePlaying) actionPlayer.togglePlaying() }
+    function nextTrack() { if (actionPlayer && actionPlayer.canGoNext) actionPlayer.next() }
+    function previousTrack() { if (actionPlayer && actionPlayer.canGoPrevious) actionPlayer.previous() }
 
     function seekTo(seconds) {
         if (!canSeek || !isFinite(seconds)) return
@@ -253,7 +264,8 @@ BarWidget {
     Cava {
         id: cava
         barCount: root.barCount
-        playing: root.playing
+        // Nothing to draw behind a fullscreen window or a lock screen.
+        playing: root.playing && root.onScreen
         runtimeReady: root.runtimeReady
         installed: root.cavaInstalled
         privateDir: root.privateDir

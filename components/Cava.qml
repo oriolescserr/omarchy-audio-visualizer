@@ -1,9 +1,9 @@
 import QtQuick
 import Quickshell.Io
 
-// Runs cava while something plays and exposes its output as `levels`: one
-// value from 0 to 1 per bar. Draws nothing itself; BarWidget.qml draws the
-// bars from `levels`.
+// Runs cava while something plays and the bars can be seen, and exposes its
+// output as `levels`: one value from 0 to 1 per bar. Draws nothing itself;
+// BarWidget.qml draws the bars from `levels`.
 Item {
     id: root
 
