@@ -473,16 +473,42 @@ fi
 ((${#w} <= 5 && ${#h} <= 5)) || exit 0
 ((10#$w > 0 && 10#$h > 0 && 10#$w <= max_side && 10#$h <= max_side)) || exit 0
 
-final="$dir/art-$tag-$(date +%s%N).$ext"
-mv -f -- "$tmp" "$final" || exit 0
+# Some players (Chromium) report a new file:///tmp URL for the same image every
+# few seconds. When this instance already holds an identical copy, that copy is
+# reused, so the card keeps its path and no duplicate is written. Only this
+# instance's own regular files are compared, never symlinks, newest first. The
+# reused copy's time is refreshed so the sweep below keeps it.
+final=
+own=("$dir"/art-"$tag"-*."$ext")
+for ((i = ${#own[@]} - 1; i >= 0; i--)); do
+  old=${own[i]}
+  [[ -f $old && ! -L $old && -O $old ]] || continue
+  if cmp -s -- "$tmp" "$old"; then
+    final=$old
+    break
+  fi
+done
+if [[ -n $final ]]; then
+  touch -c -- "$final" || exit 0
+  cleanup
+else
+  final="$dir/art-$tag-$(date +%s%N).$ext"
+  mv -f -- "$tmp" "$final" || exit 0
+fi
 trap - EXIT
 
 # Keep this instance's 10 newest copies (the widget remembers the same 10), and
-# drop copies left behind by instances that no longer exist. Names sort by time.
+# drop copies left behind by instances that no longer exist, plus temporary
+# files left by helpers that were killed. Names sort by time. The copy printed
+# below is never removed. find does not follow symlinks, and only this user's
+# regular files directly in the directory are deleted.
 own=("$dir"/art-"$tag"-*)
 for ((i = 0; i < ${#own[@]} - 10; i++)); do
+  [[ ${own[i]} == "$final" ]] && continue
   rm -f -- "${own[i]}"
 done
-find "$dir" -maxdepth 1 -type f -name 'art-*' ! -name "art-$tag-*" -mmin +60 -delete 2>/dev/null
+find "$dir" -maxdepth 1 -type f -user "$UID" -mmin +60 \
+  \( \( -name 'art-*' ! -name "art-$tag-*" \) -o -name 'fetch.*' -o -name 'png.*' \) \
+  -delete 2>/dev/null
 
 printf '%s\n' "$final" >&3

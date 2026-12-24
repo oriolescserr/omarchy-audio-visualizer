@@ -52,10 +52,13 @@ BarWidget {
     onPlayingPlayerChanged: if (playingPlayer) lastPlayer = playingPlayer
     readonly property var player: playingPlayer || (opened ? (lastPlayer || playerList[0] || null) : null)
 
-    // Player metadata is capped so an oversized title cannot stall text layout.
+    // Player metadata is capped so an oversized title cannot stall text layout,
+    // and line breaks (some pages put several lines in the title) become spaces
+    // so the tooltip stays one scrolling line.
     function clipText(value) {
         var s = String(value || "")
-        return s.length > 300 ? s.slice(0, 300) + "…" : s
+        s = s.length > 300 ? s.slice(0, 300) + "…" : s
+        return s.replace(/\s+/g, " ").trim()
     }
     readonly property string trackTitle: player ? (clipText(player.trackTitle) || "Unknown track") : ""
     readonly property string trackArtist: player ? clipText(player.trackArtist) : ""

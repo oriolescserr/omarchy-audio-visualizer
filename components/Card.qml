@@ -1,7 +1,9 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Now playing card, opened from the bar widget (BarWidget.qml): artwork,
@@ -130,16 +132,48 @@ KeyboardPanel {
                     Layout.preferredHeight: Style.space(72)
                     Layout.alignment: Qt.AlignTop
                     radius: Style.cornerRadius
-                    color: Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.08)
+                    // Around a cover that is not square: one flat, muted
+                    // colour taken from it, so the picture keeps its own
+                    // straight edges and stands apart from its background.
+                    color: art.status === Image.Ready && palette.colors.length > 0
+                        ? Qt.tint(Commons.Color.popups.background,
+                                  Qt.alpha(palette.colors[0], 0.3))
+                        : Qt.rgba(card.tint.r, card.tint.g, card.tint.b, 0.08)
+                    // The average colour of the cover's local copy.
+                    ColorQuantizer {
+                        id: palette
+                        source: art.source
+                        depth: 0
+                        rescaleSize: 64
+                    }
                     clip: true
+                    // `clip` only cuts square corners, so the picture is masked
+                    // with the system corner radius (0 stays square).
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: artMask
+                    }
+                    Item {
+                        id: artMask
+                        anchors.fill: parent
+                        visible: false
+                        layer.enabled: true
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Style.cornerRadius
+                            color: "black"
+                        }
+                    }
 
+                    // Wide thumbnails (YouTube) are shown whole, never cropped.
                     Image {
                         id: art
                         anchors.fill: parent
                         source: card.artPath ? "file://" + card.artPath : ""
                         sourceSize.width: 256
                         sourceSize.height: 256
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         visible: status === Image.Ready
                         onStatusChanged: if (status === Image.Error) card.artLoadFailed()
@@ -168,39 +202,32 @@ KeyboardPanel {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Style.space(3)
 
-                        Text {
+                        ElidedText {
                             width: parent.width
-                            text: card.widget.trackTitle
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackTitle
                             color: card.fg
                             font.family: Style.font.family
                             font.pixelSize: Style.font.title
                             font.bold: true
-                            elide: Text.ElideRight
                             maximumLineCount: 2
-                            wrapMode: Text.Wrap
                         }
-                        Text {
+                        ElidedText {
                             width: parent.width
                             visible: text !== ""
-                            text: card.widget.trackArtist
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackArtist
                             color: card.fg
                             opacity: 0.8
                             font.family: Style.font.family
                             font.pixelSize: Style.font.body
-                            elide: Text.ElideRight
                         }
-                        Text {
+                        ElidedText {
                             width: parent.width
                             visible: text !== ""
-                            text: card.widget.trackAlbum
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackAlbum
                             color: card.fg
                             opacity: 0.55
                             font.family: Style.font.family
                             font.pixelSize: Style.font.bodySmall
-                            elide: Text.ElideRight
                         }
                     }
                 }
