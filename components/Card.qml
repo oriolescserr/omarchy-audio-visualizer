@@ -202,39 +202,32 @@ KeyboardPanel {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Style.space(3)
 
-                        Text {
+                        ElidedText {
                             width: parent.width
-                            text: card.widget.trackTitle
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackTitle
                             color: card.fg
                             font.family: Style.font.family
                             font.pixelSize: Style.font.title
                             font.bold: true
-                            elide: Text.ElideRight
                             maximumLineCount: 2
-                            wrapMode: Text.Wrap
                         }
-                        Text {
+                        ElidedText {
                             width: parent.width
                             visible: text !== ""
-                            text: card.widget.trackArtist
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackArtist
                             color: card.fg
                             opacity: 0.8
                             font.family: Style.font.family
                             font.pixelSize: Style.font.body
-                            elide: Text.ElideRight
                         }
-                        Text {
+                        ElidedText {
                             width: parent.width
                             visible: text !== ""
-                            text: card.widget.trackAlbum
-                            textFormat: Text.PlainText
+                            fullText: card.widget.trackAlbum
                             color: card.fg
                             opacity: 0.55
                             font.family: Style.font.family
                             font.pixelSize: Style.font.bodySmall
-                            elide: Text.ElideRight
                         }
                     }
                 }
